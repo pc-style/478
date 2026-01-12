@@ -147,5 +147,6 @@ export function useBreathingTimer() {
         selectedSoundPack: audio.selectedPackId,
         setSoundPack: audio.setSoundPack,
         soundPacks: SOUND_PACKS,
+        playPreviewSound: () => audio.playPhaseSound('inhale'),
     };
 }

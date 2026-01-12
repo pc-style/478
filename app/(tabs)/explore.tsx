@@ -1,6 +1,7 @@
 import { useTheme } from '@/contexts/theme-context';
 import { useBreathingTimer } from '@/hooks/use-breathing-timer';
-import { Check, Moon, Smartphone, Sun, Volume2 } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { Check, Moon, Play, Smartphone, Sun, Volume2 } from 'lucide-react-native';
 import React from 'react';
 import {
   Pressable,
@@ -10,9 +11,19 @@ import {
   Switch,
   View,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
 type ThemeOption = 'light' | 'dark' | 'system';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export default function SettingsScreen() {
   const { mode, setMode, isDark } = useTheme();
@@ -21,14 +32,52 @@ export default function SettingsScreen() {
     setAudioEnabled,
     selectedSoundPack,
     setSoundPack,
-    soundPacks
+    soundPacks,
+    playPreviewSound,
   } = useBreathingTimer();
+
+  const themeScale = useSharedValue(1);
 
   const themeOptions: { value: ThemeOption; label: string; icon: React.ReactNode }[] = [
     { value: 'light', label: 'Light', icon: <Sun size={18} color={isDark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.6)'} strokeWidth={1.5} /> },
     { value: 'dark', label: 'Dark', icon: <Moon size={18} color={isDark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.6)'} strokeWidth={1.5} /> },
     { value: 'system', label: 'Auto', icon: <Smartphone size={18} color={isDark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.6)'} strokeWidth={1.5} /> },
   ];
+
+  const handleThemeChange = async (value: ThemeOption) => {
+    // Haptic feedback on theme change
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (e) { }
+
+    // Animate
+    themeScale.value = withSequence(
+      withTiming(0.95, { duration: 100 }),
+      withSpring(1, { damping: 15 })
+    );
+
+    setMode(value);
+  };
+
+  const handleSoundPackChange = async (packId: string) => {
+    // Haptic feedback
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (e) { }
+
+    setSoundPack(packId);
+
+    // Play preview sound after a short delay
+    if (packId !== 'silent' && audioEnabled) {
+      setTimeout(() => {
+        playPreviewSound?.();
+      }, 100);
+    }
+  };
+
+  const themeAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: themeScale.value }],
+  }));
 
   return (
     <View style={[styles.container, { backgroundColor: isDark ? '#0a0f0d' : '#f8faf9' }]}>
@@ -46,12 +95,12 @@ export default function SettingsScreen() {
         </Animated.View>
 
         {/* Theme Section */}
-        <View style={styles.section}>
+        <Animated.View style={styles.section} entering={FadeInDown.delay(100).duration(400)}>
           <Animated.Text style={[styles.sectionTitle, { color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.35)' }]}>
             THEME
           </Animated.Text>
 
-          <View style={[styles.glassCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }]}>
+          <Animated.View style={[styles.glassCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }, themeAnimatedStyle]}>
             <View style={styles.themeSelector}>
               {themeOptions.map((option) => (
                 <Pressable
@@ -63,7 +112,7 @@ export default function SettingsScreen() {
                       { backgroundColor: isDark ? 'rgba(122, 143, 96, 0.25)' : 'rgba(122, 143, 96, 0.15)' }
                     ]
                   ]}
-                  onPress={() => setMode(option.value)}
+                  onPress={() => handleThemeChange(option.value)}
                 >
                   {option.icon}
                   <Animated.Text style={[
@@ -79,11 +128,11 @@ export default function SettingsScreen() {
                 </Pressable>
               ))}
             </View>
-          </View>
-        </View>
+          </Animated.View>
+        </Animated.View>
 
         {/* Sound Section */}
-        <View style={styles.section}>
+        <Animated.View style={styles.section} entering={FadeInDown.delay(200).duration(400)}>
           <Animated.Text style={[styles.sectionTitle, { color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.35)' }]}>
             SOUNDS
           </Animated.Text>
@@ -112,16 +161,20 @@ export default function SettingsScreen() {
           {/* Sound Packs */}
           <View style={[styles.glassCard, styles.soundPacksCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)' }]}>
             {soundPacks.map((pack, index) => (
-              <Pressable
+              <AnimatedPressable
                 key={pack.id}
                 style={[
                   styles.soundPackRow,
                   index < soundPacks.length - 1 && [
                     styles.soundPackBorder,
                     { borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }
-                  ]
+                  ],
+                  selectedSoundPack === pack.id && {
+                    backgroundColor: isDark ? 'rgba(122, 143, 96, 0.1)' : 'rgba(122, 143, 96, 0.08)'
+                  }
                 ]}
-                onPress={() => setSoundPack(pack.id)}
+                onPress={() => handleSoundPackChange(pack.id)}
+                entering={FadeInDown.delay(250 + index * 50).duration(300)}
               >
                 <View style={styles.soundPackInfo}>
                   <Animated.Text style={[styles.soundPackName, { color: isDark ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)' }]}>
@@ -131,16 +184,18 @@ export default function SettingsScreen() {
                     {pack.description}
                   </Animated.Text>
                 </View>
-                {selectedSoundPack === pack.id && (
+                {selectedSoundPack === pack.id ? (
                   <Check size={18} color="#7a8f60" strokeWidth={2} />
+                ) : pack.id !== 'silent' && (
+                  <Play size={14} color={isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)'} strokeWidth={2} />
                 )}
-              </Pressable>
+              </AnimatedPressable>
             ))}
           </View>
-        </View>
+        </Animated.View>
 
         {/* About */}
-        <View style={styles.section}>
+        <Animated.View style={styles.section} entering={FadeInDown.delay(300).duration(400)}>
           <Animated.Text style={[styles.sectionTitle, { color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.35)' }]}>
             ABOUT
           </Animated.Text>
@@ -151,14 +206,14 @@ export default function SettingsScreen() {
               promoting deep relaxation and better sleep.
             </Animated.Text>
           </View>
-        </View>
+        </Animated.View>
 
         {/* Version */}
-        <View style={styles.versionContainer}>
+        <Animated.View style={styles.versionContainer} entering={FadeIn.delay(400).duration(400)}>
           <Animated.Text style={[styles.versionText, { color: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)' }]}>
             478 · v1.0
           </Animated.Text>
-        </View>
+        </Animated.View>
       </ScrollView>
     </View>
   );
