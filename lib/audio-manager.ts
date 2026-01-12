@@ -186,42 +186,59 @@ export function useAudioManager() {
     const [selectedPackId, setSelectedPackId] = useState('gentle-chimes');
     const hasInteracted = useRef(false);
 
-    // Ref for native players to avoid re-creation
-    const nativePlayersRef = useRef<Record<string, { inhale: AudioPlayer, hold: AudioPlayer, exhale: AudioPlayer } | null>>({});
+    // Current players for the active pack
+    const currentPlayersRef = useRef<{
+        packId: string;
+        inhale: AudioPlayer | null;
+        hold: AudioPlayer | null;
+        exhale: AudioPlayer | null;
+    } | null>(null);
 
     const selectedPack = SOUND_PACKS.find(p => p.id === selectedPackId) || SOUND_PACKS[0];
 
+    // Cleanup on unmount
     useEffect(() => {
-        // Cleanup native players when the pack changes or on unmount
         return () => {
-            Object.values(nativePlayersRef.current).forEach(players => {
-                if (players) {
-                    players.inhale.release();
-                    players.hold.release();
-                    players.exhale.release();
-                }
-            });
-            nativePlayersRef.current = {};
+            if (currentPlayersRef.current) {
+                currentPlayersRef.current.inhale?.release();
+                currentPlayersRef.current.hold?.release();
+                currentPlayersRef.current.exhale?.release();
+                currentPlayersRef.current = null;
+            }
         };
     }, []);
 
-    const getNativePlayers = (pack: SoundPack) => {
+    // Create or get players for current pack
+    const getOrCreatePlayers = useCallback((pack: SoundPack) => {
         if (Platform.OS === 'web') return null;
+        if (pack.id === 'silent') return null;
 
-        if (!nativePlayersRef.current[pack.id]) {
-            try {
-                nativePlayersRef.current[pack.id] = {
-                    inhale: createAudioPlayer({ uri: pack.nativeSounds.inhale }),
-                    hold: createAudioPlayer({ uri: pack.nativeSounds.hold }),
-                    exhale: createAudioPlayer({ uri: pack.nativeSounds.exhale }),
-                };
-            } catch (e) {
-                console.log('Error creating native players:', e);
-                return null;
-            }
+        // If we already have players for this pack, return them
+        if (currentPlayersRef.current?.packId === pack.id) {
+            return currentPlayersRef.current;
         }
-        return nativePlayersRef.current[pack.id];
-    };
+
+        // Release old players
+        if (currentPlayersRef.current) {
+            currentPlayersRef.current.inhale?.release();
+            currentPlayersRef.current.hold?.release();
+            currentPlayersRef.current.exhale?.release();
+        }
+
+        // Create new players for this pack
+        try {
+            currentPlayersRef.current = {
+                packId: pack.id,
+                inhale: pack.nativeSounds.inhale ? createAudioPlayer({ uri: pack.nativeSounds.inhale }) : null,
+                hold: pack.nativeSounds.hold ? createAudioPlayer({ uri: pack.nativeSounds.hold }) : null,
+                exhale: pack.nativeSounds.exhale ? createAudioPlayer({ uri: pack.nativeSounds.exhale }) : null,
+            };
+            return currentPlayersRef.current;
+        } catch (e) {
+            console.log('Error creating native players:', e);
+            return null;
+        }
+    }, []);
 
     const ensureAudioReady = useCallback(async () => {
         if (Platform.OS === 'web' && !hasInteracted.current) {
@@ -241,18 +258,20 @@ export function useAudioManager() {
             }
         } else {
             // Play native audio on iOS/Android
-            const players = getNativePlayers(selectedPack);
+            const players = getOrCreatePlayers(selectedPack);
             if (!players) return;
 
             try {
                 const player = players[phase];
-                player.seekTo(0);
-                player.play();
+                if (player) {
+                    player.seekTo(0);
+                    player.play();
+                }
             } catch (e) {
                 console.log(`Error playing native phase ${phase}:`, e);
             }
         }
-    }, [isEnabled, selectedPack, selectedPackId, ensureAudioReady]);
+    }, [isEnabled, selectedPack, selectedPackId, ensureAudioReady, getOrCreatePlayers]);
 
     const setEnabled = useCallback((enabled: boolean) => {
         setIsEnabled(enabled);
